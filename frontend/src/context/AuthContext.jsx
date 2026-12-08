@@ -1,7 +1,21 @@
 import React, { createContext, useState, useEffect, useContext } from 'react';
-import api from '../services/api';
+import api, { warmUpBackend } from '../services/api';
 
 const AuthContext = createContext();
+
+/** Check JWT expiration client-side so expired tokens don't stall on /auth/me. */
+const isTokenExpired = (token) => {
+  try {
+    const payloadPart = token.split('.')[1];
+    if (!payloadPart) return true;
+    const base64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const payload = JSON.parse(atob(padded));
+    return typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now();
+  } catch {
+    return true;
+  }
+};
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -10,16 +24,22 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     const checkAuth = async () => {
       const token = localStorage.getItem('token');
-      if (token) {
-        try {
-          const response = await api.get('/auth/me');
-          setUser(response.data);
-        } catch (error) {
-          console.error("Authentication failed", error);
-          localStorage.removeItem('token');
-        }
+      if (!token || isTokenExpired(token)) {
+        if (token) localStorage.removeItem('token');
+        setLoading(false);
+        warmUpBackend();
+        return;
       }
-      setLoading(false);
+
+      try {
+        const response = await api.get('/auth/me');
+        setUser(response.data);
+      } catch (error) {
+        console.error("Authentication failed", error);
+        localStorage.removeItem('token');
+      } finally {
+        setLoading(false);
+      }
     };
     checkAuth();
   }, []);
@@ -50,7 +70,7 @@ export const AuthProvider = ({ children }) => {
 
   return (
     <AuthContext.Provider value={{ user, login, register, logout, loading }}>
-      {!loading && children}
+      {children}
     </AuthContext.Provider>
   );
 };

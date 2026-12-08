@@ -9,7 +9,14 @@ const MainLayout = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center">Loading...</div>;
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="glass px-6 py-4 rounded-2xl flex items-center space-x-3 text-white font-medium">
+          <div className="h-5 w-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+          <span>Connecting to server...</span>
+        </div>
+      </div>
+    );
   }
 
   if (!user) {
