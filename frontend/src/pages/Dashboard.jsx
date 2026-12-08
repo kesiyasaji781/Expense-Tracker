@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Wallet, ArrowUpRight, ArrowDownRight, Target, Lightbulb } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
+import MonthSelector from '../components/MonthSelector';
 import { 
   PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend
 } from 'recharts';
@@ -9,22 +10,41 @@ import {
 const COLORS = ['#8b5cf6', '#ec4899', '#f59e0b', '#3b82f6', '#10b981', '#f43f5e'];
 
 const Dashboard = () => {
+  const now = new Date();
+  const [selectedPeriod, setSelectedPeriod] = useState({
+    month: now.getMonth() + 1,
+    year: now.getFullYear(),
+  });
   const [summary, setSummary] = useState(null);
   const [categories, setCategories] = useState([]);
   const [recentTransactions, setRecentTransactions] = useState([]);
   const [insights, setInsights] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const { month, year } = selectedPeriod;
+  const monthLabel = new Date(year, month - 1, 1).toLocaleString('en-US', {
+    month: 'long',
+    year: 'numeric',
+  });
+
   useEffect(() => {
+    let active = true;
     const fetchDashboardData = async () => {
+      setLoading(true);
+      const paddedMonth = String(month).padStart(2, '0');
+      const lastDay = new Date(year, month, 0).getDate();
+      const startDate = `${year}-${paddedMonth}-01`;
+      const endDate = `${year}-${paddedMonth}-${String(lastDay).padStart(2, '0')}`;
+
       try {
         const [summaryRes, categoryRes, expenseRes, insightsRes] = await Promise.all([
-          api.get('/analytics/summary/'),
-          api.get('/analytics/categories/'),
-          api.get('/expenses/?limit=5'),
-          api.get('/insights/')
+          api.get('/analytics/summary', { params: { month, year } }),
+          api.get('/analytics/categories', { params: { month, year } }),
+          api.get('/expenses/', { params: { limit: 5, start_date: startDate, end_date: endDate } }),
+          api.get('/insights/', { params: { month, year } })
         ]);
-        
+
+        if (!active) return;
         setSummary(summaryRes.data);
         setCategories(categoryRes.data);
         setRecentTransactions(expenseRes.data);
@@ -32,19 +52,29 @@ const Dashboard = () => {
       } catch (error) {
         console.error("Error fetching dashboard data", error);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
-    
-    fetchDashboardData();
-  }, []);
 
-  if (loading) {
-    return <div className="flex justify-center items-center h-64 text-white font-medium">Loading dashboard...</div>;
-  }
+    fetchDashboardData();
+    return () => { active = false; };
+  }, [month, year]);
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/20 pb-4">
+        <h1 className="text-2xl font-bold text-white tracking-wide">Dashboard</h1>
+        <MonthSelector
+          month={month}
+          year={year}
+          onChange={(nextMonth, nextYear) => setSelectedPeriod({ month: nextMonth, year: nextYear })}
+        />
+      </div>
+
+      {loading && !summary ? (
+        <div className="flex justify-center items-center h-64 text-white font-medium">Loading dashboard...</div>
+      ) : (
+      <div className={`space-y-6 transition-opacity duration-200 ${loading ? 'opacity-60 pointer-events-none' : 'opacity-100'}`}>
       {/* Summary Cards */}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
         <div className="glass-card overflow-hidden">
@@ -115,7 +145,7 @@ const Dashboard = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Category Chart */}
         <div className="glass-card p-6 lg:col-span-2">
-          <h3 className="text-lg font-bold text-white mb-4">Expense Categories</h3>
+          <h3 className="text-lg font-bold text-white mb-4">Expense Categories ({monthLabel})</h3>
           {categories.length > 0 ? (
             <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
@@ -147,7 +177,7 @@ const Dashboard = () => {
             </div>
           ) : (
             <div className="h-72 flex items-center justify-center text-gray-400 bg-white/5 rounded-xl border border-white/10">
-              No expense data for this month
+              No expense data for {monthLabel}
             </div>
           )}
         </div>
@@ -216,11 +246,13 @@ const Dashboard = () => {
             </table>
           ) : (
             <div className="p-8 text-center text-gray-400 font-medium bg-white/5">
-              You haven't added any expenses yet.
+              No expenses recorded for {monthLabel}.
             </div>
           )}
         </div>
       </div>
+      </div>
+      )}
     </div>
   );
 };
